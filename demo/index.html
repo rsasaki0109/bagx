@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bagx playground — run the rosbag analysis CLI in your browser</title>
+<meta name="description" content="Drop a ROS 2 .db3 / .mcap or ROS1 .bag and run the real bagx CLI — eval, anomaly, tf, scenario, compare, export — entirely in your browser via WebAssembly. Your bag never leaves your machine.">
+<style>
+  :root {
+    --bg: #0f1419;
+    --panel: #1a212b;
+    --panel-2: #141a22;
+    --border: #2c3947;
+    --text: #e6edf3;
+    --muted: #8b9aab;
+    --accent: #4da3ff;
+    --good: #3fb950;
+    --bad: #f85149;
+    --term: #272822;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+  }
+  main { width: min(1280px, 96vw); margin: 0 auto; flex: 1; }
+  h1 { font-size: 1.6rem; margin: 1.6rem 0 0.25rem; }
+  h1 .x { color: var(--accent); }
+  h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 0.6rem; }
+  .tagline { color: var(--muted); margin: 0 0 0.8rem; }
+  .privacy {
+    display: inline-block; font-size: 0.82rem; color: var(--good);
+    border: 1px solid var(--good); border-radius: 999px; padding: 0.12rem 0.75rem; margin-bottom: 1rem;
+  }
+  code, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .layout { display: grid; grid-template-columns: 300px 1fr; gap: 1rem; align-items: start; }
+  /* min-width: 0 lets the terminal scroll sideways instead of widening the page. */
+  .layout > * { min-width: 0; }
+  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 0.9rem; }
+  .side { display: flex; flex-direction: column; gap: 1rem; }
+
+  #dropzone {
+    border: 2px dashed var(--border); border-radius: 10px; background: var(--panel-2);
+    padding: 1.1rem 0.8rem; text-align: center; cursor: pointer; font-size: 0.9rem;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  #dropzone.dragover { border-color: var(--accent); background: #1d2a3a; }
+  #dropzone p { margin: 0.2rem 0; }
+  #dropzone .hint { color: var(--muted); font-size: 0.8rem; }
+  .samples { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.7rem; }
+
+  button {
+    font: inherit; font-size: 0.88rem; color: var(--text); background: var(--panel-2);
+    border: 1px solid var(--border); border-radius: 8px; padding: 0.42rem 0.8rem; cursor: pointer; text-align: left;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #08233f; font-weight: 600; text-align: center; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  button .sub { color: var(--muted); font-size: 0.78rem; }
+
+  #files { list-style: none; margin: 0; padding: 0; font-size: 0.86rem; }
+  #files li {
+    display: grid; grid-template-columns: 1.1rem 1fr auto auto auto; gap: 0.35rem; align-items: center;
+    padding: 0.3rem 0.35rem; border-radius: 6px; cursor: pointer;
+  }
+  #files li:hover { background: var(--panel-2); }
+  #files li.selected { background: #1d2a3a; outline: 1px solid var(--accent); }
+  #files li .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Menlo, monospace; font-size: 0.8rem; }
+  #files li .size { color: var(--muted); font-size: 0.75rem; }
+  #files li .icon { color: var(--muted); font-size: 0.8rem; }
+  #files li button { padding: 0.05rem 0.35rem; font-size: 0.78rem; border-radius: 5px; }
+  #files .empty { color: var(--muted); cursor: default; display: block; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.7rem; }
+  .chips button { font-family: ui-monospace, Menlo, monospace; font-size: 0.8rem; padding: 0.3rem 0.65rem; }
+  .chips button.report { font-family: inherit; font-weight: 600; color: var(--accent); }
+
+  #terminal {
+    background: var(--term); border: 1px solid var(--border); border-radius: 10px;
+    height: min(62vh, 640px); min-height: 320px; overflow: auto; padding: 0.7rem 0.8rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.35;
+  }
+  #terminal .entry { margin-bottom: 0.8rem; }
+  #terminal .cmd { color: #a6e22e; white-space: pre-wrap; word-break: break-all; }
+  #terminal .cmd::before { content: "$ "; color: var(--muted); }
+  #terminal .out { margin: 0.2rem 0 0; white-space: pre; color: #f8f8f2; font: inherit; }
+  #terminal .out.err-code { border-left: 2px solid var(--bad); padding-left: 0.5rem; }
+  #terminal .note { color: var(--muted); white-space: pre-wrap; }
+  #terminal .note.error { color: var(--bad); }
+  #terminal .running { color: var(--muted); }
+  #terminal .running::after { content: " ▍"; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  form#prompt {
+    display: flex; align-items: center; gap: 0.5rem; margin-top: 0.6rem;
+    background: var(--term); border: 1px solid var(--border); border-radius: 10px; padding: 0.35rem 0.6rem;
+  }
+  form#prompt:focus-within { border-color: var(--accent); }
+  form#prompt label { font-family: ui-monospace, Menlo, monospace; color: #a6e22e; font-size: 13px; white-space: nowrap; }
+  #cmd {
+    flex: 1; background: transparent; border: 0; outline: 0; color: #f8f8f2;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; padding: 0.3rem 0;
+  }
+  form#prompt button { text-align: center; }
+  .help { color: var(--muted); font-size: 0.8rem; margin: 0.45rem 0 0; }
+  .help kbd { background: var(--panel-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 0.3rem; }
+
+  #status { color: var(--muted); font-size: 0.85rem; min-height: 1.3em; margin: 0 0 0.6rem; }
+  #status.error { color: var(--bad); }
+  #status.ready { color: var(--good); }
+
+  #report-wrap { display: none; margin-top: 1rem; }
+  #report-wrap .bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; gap: 0.5rem; }
+  #report-wrap .bar span { color: var(--muted); font-size: 0.85rem; font-family: ui-monospace, Menlo, monospace; }
+  #report-frame { width: 100%; height: 78vh; border: 1px solid var(--border); border-radius: 12px; background: #fff; }
+
+  footer {
+    border-top: 1px solid var(--border); margin-top: 2rem; padding: 1rem 0; text-align: center;
+    color: var(--muted); font-size: 0.85rem;
+  }
+  footer code { background: var(--panel); padding: 0.12rem 0.4rem; border-radius: 6px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<main>
+  <h1>bag<span class="x">x</span> playground</h1>
+  <p class="tagline">
+    The real <code>bagx</code> CLI, running in your browser. Drop a recorded bag and check its readiness score,
+    TF tree, anomalies and scenarios, or compare two runs. Nothing to install.
+  </p>
+  <span class="privacy">🔒 Your bags never leave this page — Python runs locally in WebAssembly</span>
+
+  <div class="layout">
+    <aside class="side">
+      <section class="card">
+        <h2>Bags</h2>
+        <div id="dropzone" role="button" tabindex="0" aria-label="Add bag files">
+          <p><strong>Drop bags here</strong> or click to choose</p>
+          <p class="hint"><code>.db3</code> · <code>.mcap</code> · ROS1 <code>.bag</code> — several at once is fine</p>
+          <input type="file" id="file-input" accept=".db3,.mcap,.bag" multiple hidden>
+        </div>
+        <div class="samples">
+          <button data-sample="sample_bag.db3">▶ Good run <span class="sub">· .db3, IMU + GNSS + odom + TF</span></button>
+          <button data-sample="sample_bag_degraded.db3">▶ Degraded run <span class="sub">· noisy IMU, GNSS outage, TF stall</span></button>
+          <button data-sample="sample_bag.mcap">▶ Good run as MCAP <span class="sub">· zstd-compressed</span></button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Working directory</h2>
+        <ul id="files"><li class="empty">No files yet.</li></ul>
+        <p class="help">Click a bag to select it; outputs such as <code>--json</code> / <code>--html</code> files appear here too.</p>
+      </section>
+    </aside>
+
+    <section class="card">
+      <h2>Terminal</h2>
+      <div id="status">Starting the Python runtime…</div>
+      <div class="chips" id="chips"></div>
+      <div id="terminal" aria-live="polite"></div>
+      <form id="prompt" autocomplete="off">
+        <label for="cmd">$ bagx</label>
+        <input id="cmd" spellcheck="false" placeholder="eval sample_bag.db3" disabled>
+        <button type="submit" class="primary" id="run-btn" disabled>Run</button>
+      </form>
+      <p class="help">
+        Any <code>bagx</code> command works: try <code>--help</code>, <code>tf --help</code> or
+        <code>eval sample_bag.db3 --json report.json</code>.
+        <kbd>↑</kbd>/<kbd>↓</kbd> history · <code>clear</code> clears the screen.
+      </p>
+
+      <div id="report-wrap">
+        <div class="bar">
+          <span id="report-name"></span>
+          <span>
+            <button id="report-download">Download</button>
+            <button id="report-close">Close</button>
+          </span>
+        </div>
+        <iframe id="report-frame" title="bagx HTML report" sandbox="allow-scripts"></iframe>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  Same output as the CLI on your machine: <code>pip install bagx</code> ·
+  <code>.db3</code> / <code>.mcap</code> / ROS1 <code>.bag</code> files load into memory, so very large bags are best checked locally ·
+  <a href="https://github.com/rsasaki0109/bagx">GitHub</a> ·
+  <a href="../">Documentation</a>
+</footer>
+
+<script type="module">
+const MAX_BYTES = 400 * 1024 * 1024;
+const BAG_RE = /\.(db3|mcap|bag)$/i;
+
+const $ = (id) => document.getElementById(id);
+const statusEl = $("status");
+const terminal = $("terminal");
+const cmdInput = $("cmd");
+const runBtn = $("run-btn");
+const filesEl = $("files");
+const chipsEl = $("chips");
+const dropzone = $("dropzone");
+const fileInput = $("file-input");
+
+let files = [];
+let selected = null;
+let ready = false;
+let busy = false;
+const history = [];
+let historyPos = 0;
+
+// ---- worker RPC -----------------------------------------------------------
+const worker = new Worker("worker.js");
+let nextId = 1;
+const pending = new Map();
+worker.onmessage = (e) => {
+  const { id, progress, result, error } = e.data;
+  const entry = pending.get(id);
+  if (!entry) return;
+  if (progress) { entry.onProgress?.(progress); return; }
+  pending.delete(id);
+  error ? entry.reject(new Error(error)) : entry.resolve(result);
+};
+worker.onerror = (e) => setStatus(`The Python worker crashed: ${e.message}. Reload the page to restart it.`, "error");
+function call(op, payload = {}, onProgress, transfer = []) {
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject, onProgress });
+    worker.postMessage({ id, op, ...payload }, transfer);
+  });
+}
+
+// ---- UI helpers -------------------------------------------------------------
+function setStatus(msg, kind = "") {
+  statusEl.textContent = msg;
+  statusEl.className = kind;
+}
+function fmtSize(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+function quote(name) {
+  return /^[A-Za-z0-9._\/-]+$/.test(name) ? name : `'${name.replace(/'/g, `'\\''`)}'`;
+}
+function bags() { return files.filter((f) => BAG_RE.test(f.name)); }
+function setBusy(value) {
+  busy = value;
+  const disabled = busy || !ready;
+  cmdInput.disabled = disabled;
+  runBtn.disabled = disabled;
+  chipsEl.querySelectorAll("button").forEach((b) => (b.disabled = disabled));
+  document.querySelectorAll("[data-sample]").forEach((b) => (b.disabled = busy));
+}
+
+function renderFiles() {
+  filesEl.textContent = "";
+  if (!files.length) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = "No files yet.";
+    filesEl.append(li);
+  }
+  for (const f of files) {
+    const li = document.createElement("li");
+    const isBag = BAG_RE.test(f.name);
+    if (f.name === selected) li.classList.add("selected");
+    const icon = document.createElement("span");
+    icon.className = "icon";
+    icon.textContent = isBag ? "🎒" : f.name.endsWith(".html") ? "📊" : "📄";
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = f.name;
+    name.title = f.name;
+    const size = document.createElement("span");
+    size.className = "size";
+    size.textContent = fmtSize(f.size);
+    const dl = document.createElement("button");
+    dl.textContent = "⬇";
+    dl.title = "Download";
+    dl.onclick = (ev) => { ev.stopPropagation(); download(f.name); };
+    const rm = document.createElement("button");
+    rm.textContent = "✕";
+    rm.title = "Remove";
+    rm.onclick = async (ev) => {
+      ev.stopPropagation();
+      if (busy) return;
+      const res = await call("remove", { name: f.name });
+      updateFiles(res.files);
+    };
+    li.append(icon, name, size, dl, rm);
+    li.onclick = () => {
+      if (isBag) { selected = f.name; renderFiles(); renderChips(); }
+      else if (f.name.endsWith(".html")) showReport(f.name);
+      else insertArg(f.name);
+    };
+    filesEl.append(li);
+  }
+}
+
+function updateFiles(list) {
+  files = list;
+  if (!selected || !files.some((f) => f.name === selected)) selected = bags()[0]?.name ?? null;
+  renderFiles();
+  renderChips();
+}
+
+function renderChips() {
+  chipsEl.textContent = "";
+  const add = (label, argv, cls = "") => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.className = cls;
+    b.title = `bagx ${argv}`;
+    b.disabled = busy || !ready;
+    b.onclick = () => runCommand(argv);
+    chipsEl.append(b);
+  };
+  if (!selected) {
+    add("--help", "--help");
+    add("--version", "--version");
+    return;
+  }
+  const bag = quote(selected);
+  const stem = selected.replace(BAG_RE, "").replace(/[^A-Za-z0-9._-]/g, "_");
+  add("📊 HTML report", `eval ${bag} --html ${stem}_report.html`, "report");
+  add("info", `info ${bag}`);
+  add("eval", `eval ${bag}`);
+  add("anomaly", `anomaly ${bag}`);
+  add("tf", `tf ${bag}`);
+  add("scenario", `scenario ${bag}`);
+  add("scene", `scene ${bag}`);
+  add("export json", `export ${bag} --format json --output export_${stem}`);
+  const other = bags().find((f) => f.name !== selected);
+  if (other) add(`compare ↔ ${other.name}`, `compare ${bag} ${quote(other.name)}`);
+}
+
+function insertArg(text) {
+  const v = cmdInput.value;
+  cmdInput.value = v + (v && !v.endsWith(" ") ? " " : "") + quote(text);
+  cmdInput.focus();
+}
+
+function appendEntry(argv) {
+  const entry = document.createElement("div");
+  entry.className = "entry";
+  const cmd = document.createElement("div");
+  cmd.className = "cmd";
+  cmd.textContent = `bagx ${argv}`;
+  const running = document.createElement("div");
+  running.className = "running";
+  running.textContent = "running";
+  entry.append(cmd, running);
+  terminal.append(entry);
+  terminal.scrollTop = terminal.scrollHeight;
+  return { entry, running };
+}
+
+function note(text, kind = "") {
+  const div = document.createElement("div");
+  div.className = `note ${kind}`;
+  div.textContent = text;
+  terminal.append(div);
+  terminal.scrollTop = terminal.scrollHeight;
+}
+
+function terminalColumns() {
+  // Measure one monospace character so rich wraps tables to the visible width.
+  const probe = document.createElement("span");
+  probe.textContent = "0".repeat(50);
+  probe.style.cssText = "visibility:hidden;position:absolute;white-space:pre";
+  terminal.append(probe);
+  const charWidth = probe.getBoundingClientRect().width / 50 || 8;
+  probe.remove();
+  const usable = terminal.clientWidth - 28;
+  return Math.max(60, Math.min(160, Math.floor(usable / charWidth)));
+}
+
+// ---- running commands -------------------------------------------------------
+async function runCommand(argv) {
+  argv = argv.trim().replace(/^bagx(\s+|$)/, "");
+  if (busy || !ready) return;
+  if (argv === "clear") { terminal.textContent = ""; return; }
+  if (history[history.length - 1] !== argv && argv) history.push(argv);
+  historyPos = history.length;
+  setBusy(true);
+  const { entry, running } = appendEntry(argv || "--help");
+  const before = new Set(files.map((f) => `${f.name}:${f.size}`));
+  const t0 = performance.now();
+  try {
+    const res = await call("run", { argv, columns: terminalColumns() });
+    const out = document.createElement("pre");
+    out.className = "out" + (res.code ? " err-code" : "");
+    // rich's export_html escapes the text and only emits <span style> tags.
+    out.innerHTML = res.html;
+    running.replaceWith(out);
+    updateFiles(res.files);
+    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    setStatus(res.code ? `Exited with code ${res.code} (${secs}s)` : `Done in ${secs}s`, res.code ? "error" : "ready");
+    const created = res.files.filter((f) => !before.has(`${f.name}:${f.size}`));
+    const html = created.find((f) => f.name.endsWith(".html"));
+    if (created.length) {
+      const names = created.map((f) => f.name);
+      const shown = names.slice(0, 4).join(", ") + (names.length > 4 ? `, … (${names.length} files)` : "");
+      const div = document.createElement("div");
+      div.className = "note";
+      div.textContent = `→ wrote ${shown} (see Working directory)`;
+      entry.append(div);
+    }
+    if (html && !res.code) await showReport(html.name);
+  } catch (e) {
+    running.replaceWith(Object.assign(document.createElement("div"), { className: "note error", textContent: String(e.message || e) }));
+    setStatus("Command failed", "error");
+  } finally {
+    setBusy(false);
+    terminal.scrollTop = terminal.scrollHeight;
+    cmdInput.focus();
+  }
+}
+
+async function readFile(name) {
+  const res = await call("read", { name });
+  return res.bytes;
+}
+
+async function download(name) {
+  const bytes = await readFile(name);
+  const url = URL.createObjectURL(new Blob([bytes]));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name.split("/").pop();
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+let reportName = null;
+async function showReport(name) {
+  const bytes = await readFile(name);
+  reportName = name;
+  $("report-name").textContent = name;
+  $("report-frame").srcdoc = new TextDecoder().decode(bytes);
+  $("report-wrap").style.display = "block";
+  $("report-wrap").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+$("report-close").onclick = () => { $("report-wrap").style.display = "none"; };
+$("report-download").onclick = () => reportName && download(reportName);
+
+// ---- adding bags ------------------------------------------------------------
+async function addBag(name, bytes) {
+  const res = await call("write", { name, bytes }, null, [bytes.buffer]);
+  selected = res.name;
+  updateFiles(res.files);
+  return res.name;
+}
+
+async function addFiles(list) {
+  if (!ready) { setStatus("Still loading the Python runtime — try again in a moment."); return; }
+  const added = [];
+  for (const file of list) {
+    if (!BAG_RE.test(file.name)) {
+      note(`Skipped ${file.name}: the playground reads single .db3, .mcap and ROS1 .bag files. Multi-file rosbag2 directories work with the CLI (pip install bagx).`, "error");
+      continue;
+    }
+    if (file.size > MAX_BYTES) {
+      note(`Skipped ${file.name} (${fmtSize(file.size)}): too large for browser memory. Use the CLI: pip install bagx`, "error");
+      continue;
+    }
+    setStatus(`Loading ${file.name}…`);
+    added.push(await addBag(file.name, new Uint8Array(await file.arrayBuffer())));
+  }
+  if (added.length) {
+    setStatus(`Added ${added.join(", ")}`, "ready");
+    if (added.length === 1) await runCommand(`eval ${quote(added[0])}`);
+  }
+}
+
+async function loadSample(name, { run = true } = {}) {
+  if (files.some((f) => f.name === name)) {
+    selected = name;
+    renderFiles();
+    renderChips();
+  } else {
+    setStatus(`Fetching ${name}…`);
+    const resp = await fetch(name);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching ${name}`);
+    await addBag(name, new Uint8Array(await resp.arrayBuffer()));
+  }
+  if (run) await runCommand(`eval ${name}`);
+}
+
+document.querySelectorAll("[data-sample]").forEach((b) => {
+  b.addEventListener("click", async () => {
+    if (!ready || busy) return;
+    try { await loadSample(b.dataset.sample); }
+    catch (e) { setStatus(`Could not load the sample: ${e.message}`, "error"); }
+  });
+});
+
+dropzone.addEventListener("click", () => fileInput.click());
+dropzone.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") fileInput.click(); });
+fileInput.addEventListener("change", () => { addFiles([...fileInput.files]); fileInput.value = ""; });
+["dragover", "dragenter"].forEach((ev) =>
+  dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.add("dragover"); })
+);
+["dragleave", "drop"].forEach((ev) =>
+  dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.remove("dragover"); })
+);
+dropzone.addEventListener("drop", (e) => addFiles([...e.dataTransfer.files]));
+// Dropping anywhere else on the page should not navigate away from it.
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", (e) => { e.preventDefault(); if (!dropzone.contains(e.target)) addFiles([...e.dataTransfer.files]); });
+
+// ---- prompt -----------------------------------------------------------------
+$("prompt").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = cmdInput.value;
+  cmdInput.value = "";
+  runCommand(v);
+});
+cmdInput.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowUp" && historyPos > 0) {
+    historyPos -= 1;
+    cmdInput.value = history[historyPos];
+    e.preventDefault();
+  } else if (e.key === "ArrowDown") {
+    historyPos = Math.min(history.length, historyPos + 1);
+    cmdInput.value = history[historyPos] ?? "";
+    e.preventDefault();
+  }
+});
+
+// ---- boot -------------------------------------------------------------------
+renderChips();
+note("Welcome! Pick a sample bag on the left or drop your own. Every button below just types a bagx command for you.");
+try {
+  const info = await call("init", {}, (msg) => setStatus(msg));
+  ready = true;
+  setBusy(false);
+  updateFiles(info.files);
+  setStatus(`Ready — bagx ${info.version}${info.source === "pypi" ? " (from PyPI)" : ""}. Drop a bag or pick a sample.`, "ready");
+  const sample = new URLSearchParams(location.search).get("sample");
+  if (sample && document.querySelector(`[data-sample="${CSS.escape(sample)}"]`)) await loadSample(sample);
+} catch (e) {
+  setStatus(`Failed to load the Python runtime: ${e.message}`, "error");
+}
+</script>
+</body>
+</html>
