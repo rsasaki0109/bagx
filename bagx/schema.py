@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import pyarrow as pa
+
+if TYPE_CHECKING:  # pyarrow is imported lazily so flatten_message works without it
+    import pyarrow as pa
 
 
 def infer_arrow_type(value: Any) -> pa.DataType:
     """Infer a PyArrow type from a Python value."""
+    import pyarrow as pa
+
     if isinstance(value, bool):
         return pa.bool_()
     if isinstance(value, int):
@@ -39,6 +43,8 @@ def infer_schema(messages: list[dict]) -> pa.Schema:
 
     Scans the first N messages to build a merged schema.
     """
+    import pyarrow as pa
+
     field_types: dict[str, pa.DataType] = {}
 
     sample = messages[:100]

@@ -34,3 +34,5 @@ site/
 PLAN.md
 PLAN_v*.md
 gpt_pro_status.md
+# Built by docs.yml for the browser playground
+docs/demo/wheels/

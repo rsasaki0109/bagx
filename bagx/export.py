@@ -7,9 +7,6 @@ import logging
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
-import pyarrow as pa
-import pyarrow.parquet as pq
 from rich.console import Console
 
 from bagx.reader import BagReader
@@ -147,6 +144,12 @@ def _write_parquet(rows: list[dict], path: Path, flatten: bool) -> None:
             elif isinstance(val, np.ndarray):
                 val = val.tolist()
             columns[key].append(val)
+
+    # Imported lazily so JSON export works where pyarrow is unavailable
+    # (e.g. the Pyodide browser demo).
+    import pandas as pd
+    import pyarrow as pa
+    import pyarrow.parquet as pq
 
     # Build DataFrame and write
     df = pd.DataFrame(columns)
