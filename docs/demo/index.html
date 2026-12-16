@@ -169,14 +169,24 @@ async function evaluateBytes(bytes, label) {
     setStatus("Waiting for Python runtime…");
     const pyodide = await pyodideReady;
     setStatus(`Evaluating ${label} (${(bytes.length / 1024 / 1024).toFixed(1)} MB)…`);
-    pyodide.FS.writeFile("/input.db3", bytes);
-    const html = await pyodide.runPythonAsync(`
+    // Keep the user's file name so the report header shows it, not a temp path.
+    const safeName = label.replace(/[^A-Za-z0-9._-]/g, "_") || "input.db3";
+    const bagPath = `/bags/${safeName}`;
+    try { pyodide.FS.mkdir("/bags"); } catch (_) { /* already exists */ }
+    pyodide.FS.writeFile(bagPath, bytes);
+    pyodide.globals.set("_bag_path", bagPath);
+    let html;
+    try {
+      html = await pyodide.runPythonAsync(`
 from bagx.eval import evaluate_bag
 from bagx.report_html import eval_json_to_html
 
-_report = evaluate_bag("/input.db3")
+_report = evaluate_bag(_bag_path)
 eval_json_to_html(_report.to_dict())
 `);
+    } finally {
+      try { pyodide.FS.unlink(bagPath); } catch (_) { /* ignore */ }
+    }
     lastReportHtml = html;
     frame.srcdoc = html;
     frame.style.display = "block";
