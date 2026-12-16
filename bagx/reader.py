@@ -1500,8 +1500,8 @@ def _parse_joint_state(data: bytes) -> dict:
     try:
         count = cur.seq_len(4)
         result["name"] = [cur.string() for _ in range(count)]
-        for field in ("position", "velocity", "effort"):
-            result[field] = list(cur.f64s(cur.seq_len(8)))
+        for key in ("position", "velocity", "effort"):
+            result[key] = list(cur.f64s(cur.seq_len(8)))
     except ValueError:
         result["_parse_error"] = True
     return result
