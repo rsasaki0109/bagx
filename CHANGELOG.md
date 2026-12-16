@@ -26,8 +26,16 @@ All notable changes to bagx are documented here. The format follows
   `scripts/generate_scoreboard.py --check`.
 - CI runs the test suite on ROS 2 Humble and Jazzy, including rosbag2_py vs SQLite backend
   parity tests.
+- Browser playground (`docs/demo/`): runs the bagx CLI itself in a Pyodide Web Worker,
+  behind a terminal and one-click commands. Any subcommand except `ask` / `mcp` works,
+  on `.db3`, `.mcap` (zstd or uncompressed) and ROS1 `.bag` (uncompressed or bz2) files,
+  with several bags at once and downloadable `--json` / `--html` / `--csv` outputs. The
+  docs deploy bundles a wheel of the deployed commit instead of the last PyPI release. New
+  samples: a degraded run for `compare` and the good run as MCAP.
 
 ### Changed
+- `bagx.export` / `bagx.schema` import pandas and pyarrow only when writing Parquet, so
+  `bagx export --format json` works without them.
 - Report `schema_version` 1.3.0 → 1.4.0. This is additive: eval JSON gains `tf` and new
   finding categories `tf_tree` and `message_content`.
 - `eval.py` is split into `eval_topics`, `eval_workflow`, `eval_latency` and `eval_domains`.

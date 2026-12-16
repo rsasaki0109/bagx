@@ -84,6 +84,25 @@ class TestExportJson:
 
         assert data[0]["timestamp_sec"] < 1.0
 
+    def test_json_export_without_pandas_or_pyarrow(
+        self, gnss_bag: Path, tmp_path: Path, monkeypatch
+    ):
+        """JSON export must not need pandas/pyarrow (the Pyodide playground has neither)."""
+        import importlib
+        import sys
+
+        for name in list(sys.modules):
+            if name.split(".")[0] in ("pandas", "pyarrow") or name in ("bagx.export", "bagx.schema"):
+                monkeypatch.delitem(sys.modules, name)
+        monkeypatch.setitem(sys.modules, "pandas", None)
+        monkeypatch.setitem(sys.modules, "pyarrow", None)
+
+        export = importlib.import_module("bagx.export")
+        files = export.export_bag(str(gnss_bag), str(tmp_path / "out"), fmt="json")
+
+        with open(files["/gnss"]) as f:
+            assert len(json.load(f)) == 100
+
 
 class TestExportValidation:
     def test_export_raises_for_unsupported_format(self, gnss_bag: Path, tmp_path: Path):

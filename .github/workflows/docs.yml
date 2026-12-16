@@ -21,5 +21,13 @@ jobs:
       - name: Install dependencies
         run: pip install -e ".[docs]"
 
+      # The browser playground (docs/demo/) installs this wheel in Pyodide, so it
+      # runs the same bagx as the docs it is deployed with.
+      - name: Bundle bagx wheel for the browser playground
+        run: |
+          pip wheel --no-deps . -w docs/demo/wheels
+          python3 -c "import glob, json, os; w = os.path.basename(glob.glob('docs/demo/wheels/bagx-*.whl')[0]); json.dump({'bagx': w}, open('docs/demo/wheels/manifest.json', 'w'))"
+          cat docs/demo/wheels/manifest.json
+
       - name: Deploy to GitHub Pages
         run: mkdocs gh-deploy --force
